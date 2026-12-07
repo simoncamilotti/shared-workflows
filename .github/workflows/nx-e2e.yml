@@ -2,7 +2,8 @@ name: Nx E2E
 
 # Full-stack e2e: the Nx `e2e` targets run in the Playwright image, next to a PostgreSQL
 # database and a Mailpit SMTP server. The projects read them through E2E_DATABASE_URL,
-# E2E_SMTP_URL and E2E_MAILPIT_URL.
+# E2E_SMTP_URL and E2E_MAILPIT_URL. With `object_storage`, a MinIO server too, read through
+# E2E_STORAGE_URL (root user `e2e`, password `e2e-secret-key`).
 
 on:
   workflow_call:
@@ -25,6 +26,10 @@ on:
         default: ''
       affected:
         description: 'On pull requests, run the e2e targets of the affected projects only'
+        type: boolean
+        default: false
+      object_storage:
+        description: 'Start a MinIO server (S3) beside the database, for the projects that store files'
         type: boolean
         default: false
       services_host:
@@ -59,11 +64,24 @@ jobs:
           --health-retries 30
       mailpit:
         image: axllent/mailpit:v1.31@sha256:74d609a42ec279aa63c6b4622a6fa9b5408d1ad5b1d76a1c4be40a265ce0863d
+      # An empty image skips the service. images/minio-ci: MinIO with `server /data` as default
+      # command, since a service container takes no command.
+      minio:
+        image: ${{ inputs.object_storage && 'ghcr.io/simoncamilotti/minio-ci:RELEASE.2025-09-07T16-13-09Z@sha256:7832a2d73e3638ffca7e226abb568ce39b221c6e6fa2bba61a4960db8040096a' || '' }}
+        env:
+          MINIO_ROOT_USER: e2e
+          MINIO_ROOT_PASSWORD: e2e-secret-key
+        options: >-
+          --health-cmd "mc ready local"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
       CI: 'true'
       E2E_DATABASE_URL: postgresql://e2e:e2e@${{ inputs.services_host || 'postgres' }}:5432/e2e
       E2E_SMTP_URL: smtp://${{ inputs.services_host || 'mailpit' }}:1025
       E2E_MAILPIT_URL: http://${{ inputs.services_host || 'mailpit' }}:8025
+      E2E_STORAGE_URL: ${{ inputs.object_storage && format('http://{0}:9000', inputs.services_host || 'minio') || '' }}
       NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
     steps:
       # `nx affected` needs the git history: without git, checkout falls back to an archive.

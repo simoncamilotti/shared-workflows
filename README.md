@@ -123,6 +123,7 @@ Le job appelant doit accorder `packages: write` quand `push` vaut `true`.
 | `playwright_image` | string | `"mcr.microsoft.com/playwright:v1.63.0-noble"` | Image du job : dependances systeme et navigateurs. A garder sur la version de `@playwright/test` |
 | `browsers_command` | string | `""` | Resynchronise les navigateurs avec la version Playwright du code (ex: `pnpm --filter @repo/web-e2e exec playwright install chromium`) |
 | `affected` | boolean | `false` | Sur les pull requests, seulement les projets affectes |
+| `object_storage` | boolean | `false` | Demarre aussi un MinIO (S3), pour les projets qui stockent des fichiers |
 | `services_host` | string | `""` | Hote des services : vide sur les runners GitHub (nom du service), `localhost` sur ARC en `containerMode: kubernetes` |
 
 Format de `images` :
@@ -159,12 +160,25 @@ Les commandes passent par `npx` ou `pnpm exec` selon le package manager detecte.
 
 ### `nx-e2e.yml` — E2E full-stack
 
-Lance les targets Nx `e2e` dans l'image Playwright, avec deux services :
+Lance les targets Nx `e2e` dans l'image Playwright, avec ces services :
 
 | Service | Variable fournie aux tests |
 |---------|---------------------------|
 | PostgreSQL 18 | `E2E_DATABASE_URL` |
 | Mailpit | `E2E_SMTP_URL`, `E2E_MAILPIT_URL` |
+| MinIO, si `object_storage` | `E2E_STORAGE_URL` (utilisateur `e2e`, mot de passe `e2e-secret-key`) |
+
+Un conteneur de service ne recoit pas de commande, et l'image MinIO affiche son aide sans
+`server /data` : `images/minio-ci` ajoute seulement cette commande par defaut. Construite et
+poussee a la main (son image de base est privee) :
+
+```bash
+docker build -t ghcr.io/simoncamilotti/minio-ci:<tag> images/minio-ci
+docker push ghcr.io/simoncamilotti/minio-ci:<tag>
+```
+
+Le paquet `minio-ci` doit etre public : les workflows de tous les depots appelants le tirent
+sans identifiants.
 
 Les rapports Playwright (`**/test-output/results`, `**/playwright-report`) sont publies en artefact en cas d'echec.
 
